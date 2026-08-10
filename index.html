@@ -3982,6 +3982,7 @@
     let playerProfilesStorageKey = 'stamina-tactics-universal-bootstrap-player-profiles';
     let seriesStorageKey = 'stamina-tactics-universal-bootstrap-series';
     let seriesPlanStorageKey = 'stamina-tactics-universal-bootstrap-series-plan';
+    let fixtureOrderStorageKey = 'stamina-tactics-universal-bootstrap-fixture-order';
     let matchDisplayOrderStorageKey = 'stamina-tactics-universal-bootstrap-display-order';
     const matchSoundPaths = {
       ping: 'assets/audio/notification-ping-372479.mp3',
@@ -4282,6 +4283,7 @@
       playerProfilesStorageKey = `${prefix}-player-profiles`;
       seriesStorageKey = `${prefix}-series`;
       seriesPlanStorageKey = `${prefix}-series-plan`;
+      fixtureOrderStorageKey = `${prefix}-fixture-order`;
       matchDisplayOrderStorageKey = `${prefix}-display-order`;
     }
 
@@ -4381,6 +4383,11 @@
           const savedSeries = JSON.parse(localStorage.getItem(`${prefix}-series`));
           if (Array.isArray(savedSeries) && savedSeries.length) firstRound = savedSeries.flat();
         } catch {}
+      } else if (tournament.format === 6) {
+        firstRound = applyFixtureOrder(
+          firstRound,
+          loadFixtureOrder(`${prefix}-fixture-order`, firstRound.length)
+        );
       }
       const tournamentMatches = savedSettings.doubleLegs !== true
         ? firstRound
@@ -4471,7 +4478,7 @@
       if (!window.confirm(`Czy na pewno usunąć turniej „${tournament.name}”?${resultWarning} Tej operacji nie można cofnąć.`)) return;
 
       const prefix = tournamentStoragePrefix(tournament.id);
-      ['results', 'flags', 'team-orders', 'settings', 'player-profiles', 'series', 'series-plan', 'display-order']
+      ['results', 'flags', 'team-orders', 'settings', 'player-profiles', 'series', 'series-plan', 'fixture-order', 'display-order']
         .forEach(suffix => removeStaminaStorageItem(`${prefix}-${suffix}`));
       tournamentRegistry = tournamentRegistry.filter(item => item.id !== tournament.id);
       saveTournamentRegistry();
@@ -4500,10 +4507,14 @@
       try {
         savedSettings = JSON.parse(localStorage.getItem(`${prefix}-settings`)) || {};
       } catch {}
-      const firstRound = buildBaseMatchesForFormat(
+      const baseFirstRound = buildBaseMatchesForFormat(
         tournament.format,
         basePlayers.slice(0, tournament.format).map(player => player.name)
       );
+      const fixtureOrder = tournament.format === 6
+        ? loadFixtureOrder(`${prefix}-fixture-order`, baseFirstRound.length)
+        : null;
+      const firstRound = applyFixtureOrder(baseFirstRound, fixtureOrder);
       return savedSettings.doubleLegs
         ? [...firstRound, ...firstRound.map(match => match[2] ? [match[1], match[0], match[2]] : [match[1], match[0]])]
         : firstRound;
@@ -5800,7 +5811,11 @@
         }
         firstRoundMatches = savedSeries.flat();
       } else {
-        firstRoundMatches = buildBaseMatchesForFormat(tournament.format, players.map(player => player.name));
+        const baseFirstRound = buildBaseMatchesForFormat(tournament.format, players.map(player => player.name));
+        const fixtureOrder = tournament.format === 6
+          ? loadFixtureOrder(fixtureOrderStorageKey, baseFirstRound.length)
+          : null;
+        firstRoundMatches = applyFixtureOrder(baseFirstRound, fixtureOrder);
       }
       matches = buildMatches();
       matchDisplayOrder = loadMatchDisplayOrder();
@@ -6065,6 +6080,84 @@
         [copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]];
       }
       return copy;
+    }
+
+    function loadFixtureOrder(key, expectedLength) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        const expectedIndices = Array.from({ length: expectedLength }, (_, index) => index);
+        const isValid = Array.isArray(saved)
+          && saved.length === expectedLength
+          && expectedIndices.every(index => saved.includes(index));
+        return isValid ? saved : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function applyFixtureOrder(roundMatches, fixtureOrder) {
+      return fixtureOrder
+        ? fixtureOrder.map(matchIndex => roundMatches[matchIndex])
+        : roundMatches;
+    }
+
+    function sixPlayerFixtureOrderScore(roundMatches, fixtureOrder) {
+      const orderedMatches = applyFixtureOrder(roundMatches, fixtureOrder);
+      const playerNames = [...new Set(orderedMatches.flatMap(match => [...match[0], ...match[1]]))];
+      const pairKeys = combinations(playerNames, 2).map(pair => [...pair].sort().join('|'));
+      const pairStreaks = Object.fromEntries(pairKeys.map(key => [key, 0]));
+      const sideStreaks = Object.fromEntries(playerNames.map(name => [name, { side: null, length: 0 }]));
+      let maximumPairStreak = 0;
+      let maximumSideStreak = 0;
+      let repeatedPairsBetweenMatches = 0;
+      let previousPairs = null;
+
+      orderedMatches.forEach(match => {
+        const currentPairs = new Set(
+          match.slice(0, 2).flatMap(team => (
+            combinations(team, 2).map(pair => [...pair].sort().join('|'))
+          ))
+        );
+        pairKeys.forEach(key => {
+          pairStreaks[key] = currentPairs.has(key) ? pairStreaks[key] + 1 : 0;
+          maximumPairStreak = Math.max(maximumPairStreak, pairStreaks[key]);
+        });
+        if (previousPairs) {
+          currentPairs.forEach(key => {
+            if (previousPairs.has(key)) repeatedPairsBetweenMatches += 1;
+          });
+        }
+        previousPairs = currentPairs;
+
+        playerNames.forEach(name => {
+          const side = match[0].includes(name) ? 'home' : 'away';
+          const state = sideStreaks[name];
+          state.length = state.side === side ? state.length + 1 : 1;
+          state.side = side;
+          maximumSideStreak = Math.max(maximumSideStreak, state.length);
+        });
+      });
+
+      return (maximumPairStreak * 10000)
+        + (maximumSideStreak * 1000)
+        + repeatedPairsBetweenMatches;
+    }
+
+    function randomizedSixPlayerFixtureOrder(roundMatches) {
+      const naturalOrder = Array.from({ length: roundMatches.length }, (_, index) => index);
+      let bestOrder = shuffled(naturalOrder);
+      let bestScore = sixPlayerFixtureOrderScore(roundMatches, bestOrder);
+
+      for (let attempt = 1; attempt < 500; attempt += 1) {
+        const candidate = shuffled(naturalOrder);
+        const candidateScore = sixPlayerFixtureOrderScore(roundMatches, candidate);
+        if (candidateScore < bestScore || (candidateScore === bestScore && Math.random() < .5)) {
+          bestOrder = candidate;
+          bestScore = candidateScore;
+        }
+      }
+
+      return bestOrder;
     }
 
     function loadSevenPlayerSeries() {
@@ -8096,6 +8189,10 @@
       setStaminaStorageItem(`${prefix}-team-orders`, '{}');
       setStaminaStorageItem(`${prefix}-series`, '[]');
       setStaminaStorageItem(`${prefix}-series-plan`, '[]');
+      setStaminaStorageItem(
+        `${prefix}-fixture-order`,
+        JSON.stringify(format === 6 ? randomizedSixPlayerFixtureOrder(classicFirstRoundMatches) : [])
+      );
       setStaminaStorageItem(`${prefix}-settings`, JSON.stringify({
         matchDuration: 180,
         countdownDuration: 10,
