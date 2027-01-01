@@ -6,6 +6,7 @@
   <title>Stamina Tactics — Turnieje</title>
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
   <style>
     @import url("https://fonts.googleapis.com/css2?family=Oswald:wght@200..700&display=swap");
 
@@ -3241,6 +3242,8 @@
   </style>
 </head>
 <body>
+  <div id="account-panel">Uruchamiam logowanie…</div>
+  <template id="private-app">
   <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute; overflow:hidden">
     <defs>
       <clipPath id="player-card-shape" clipPathUnits="objectBoundingBox">
@@ -3645,20 +3648,12 @@
     <span class="edge-back-swipe-indicator">‹</span>
   </div>
 
-  <script>
+  <script type="text/plain" data-start>
     (async () => {
     const staminaStoragePrefix = 'stamina-tactics-';
     const staminaFirebaseRoot = 'stamina-tactics-data-v1';
     const staminaRemoteOutboxKey = '__stamina-tactics-server-outbox-v1';
-    const firebaseConfig = {
-      apiKey: 'AIzaSyA7JqE7bNPU6FHqJSad5lKwjm-c8ozY9rg',
-      authDomain: 'bieganie-f4ada.firebaseapp.com',
-      databaseURL: 'https://bieganie-f4ada-default-rtdb.europe-west1.firebasedatabase.app',
-      projectId: 'bieganie-f4ada',
-      storageBucket: 'bieganie-f4ada.appspot.com',
-      messagingSenderId: '798631807038',
-      appId: '1:798631807038:web:fe21df42faead2b981696f'
-    };
+    // Firebase configuration is shared with the sign-in screen.
     const firebaseClientId = typeof window.crypto?.randomUUID === 'function'
       ? window.crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -3869,7 +3864,7 @@
       );
       try {
         if (!window.firebase?.database) throw new Error('Biblioteka Firebase nie została załadowana.');
-        const firebaseApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+        const firebaseApp = firebase.app("StaminaTactics");
         staminaFirebaseValuesRef = firebaseApp.database().ref(`${staminaFirebaseRoot}/values`);
         let remoteSnapshot = await staminaFirebaseValuesRef.once('value');
         let remoteEntries = entriesFromFirebaseSnapshot(remoteSnapshot);
@@ -8245,5 +8240,18 @@
     }
     })();
   </script>
+  </template>
+  <script>
+    const firebaseConfig = {
+      apiKey: 'AIzaSyA7JqE7bNPU6FHqJSad5lKwjm-c8ozY9rg',
+      authDomain: 'bieganie-f4ada.firebaseapp.com',
+      databaseURL: 'https://bieganie-f4ada-default-rtdb.europe-west1.firebasedatabase.app',
+      projectId: 'bieganie-f4ada',
+      storageBucket: 'bieganie-f4ada.appspot.com',
+      messagingSenderId: '798631807038',
+      appId: '1:798631807038:web:fe21df42faead2b981696f'
+    };
+  </script>
+  <script src="./session.js" data-session="StaminaTactics" data-title="Stamina Tactics" data-scope="stamina-tactics-data-v1"></script>
 </body>
 </html>
